@@ -338,11 +338,11 @@ func failedUIDs(ds *godicom.Dataset) []string {
 	switch v := elem.Value.(type) {
 	case *godicom.MultiValue[string]:
 		if v != nil {
-			values = v.Values()
+			values = v.Slice()
 		}
 	case *godicom.MultiValue[uid.UID]:
 		if v != nil {
-			for _, u := range v.Values() {
+			for _, u := range v.Slice() {
 				values = append(values, string(u))
 			}
 		}
