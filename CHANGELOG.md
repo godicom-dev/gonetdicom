@@ -5,6 +5,27 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- C-STORE transcoding when the accepted presentation context is in a different
+  transfer syntax from the stored dataset. `StoreRequest.Data` with
+  `TransferSyntax` naming the stored syntax is written through
+  `godicom.FileDataset.EncodeTo`, which decodes and re-encodes the pixels:
+  native to RLE, RLE to native and compressed to compressed all work, and
+  godicom refuses a multi-byte pixel byte-order change rather than writing the
+  samples in the wrong order. `Data` with an empty `TransferSyntax` is still
+  encoded into the context's syntax as it stands. Pre-encoded `Dataset` and
+  `Source` bytes keep the `ae.ErrTransferSyntaxMismatch` refusal, because
+  converting those would mean decoding them here
+- godicom is at v0.43.0, which is where `EncodeTo` came from
+
+### Fixed
+- An incomplete C-STORE dataset is refused. `StoreEvent.Decode` now uses
+  `godicom.DecodeDatasetStrict`, so a dataset truncated on the wire fails where
+  the handler can answer `0xC211` instead of being stored as if it were
+  complete
+
 ## [0.23.0] - 2026-11-17
 
 A store that is not in the syntax of the context carrying it is refused, where

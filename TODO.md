@@ -5,7 +5,7 @@ this file tracks deferred work.
 
 ## Status
 
-v0.23.0, on [godicom](https://github.com/godicom-dev/godicom) `v0.40.0`:
+v0.23.0, on [godicom](https://github.com/godicom-dev/godicom) `v0.43.0`:
 DIMSE (association, C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET / C-CANCEL,
 DIMSE-N, role selection, user identity, asynchronous operations window, SOP
 Class extended and common extended negotiation, storage commitment), streamed
@@ -34,14 +34,6 @@ rather than a raw test count.
 
 - Full SCP framework parity with pynetdicom
 - DICOM WebSockets
-- C-STORE transfer-syntax transcoding when the accepted presentation context
-  differs from the stored dataset. godicom can encode JPEG and HTJ2K; this
-  module does not transcode, and refuses the store instead of sending bytes
-  under a syntax they are not in (`ae.ErrTransferSyntaxMismatch`). What is
-  missing on this side is nothing — it is `godicom.Dataset.EncodeTo(io.Writer,
-  uid.UID)`, which is the whole of the conversion and which godicom does not
-  have yet. Working around it here would mean decoding and re-encoding pixels
-  in this module, which Principles says not to do
 - The association handle inside an SCP handler: a handler that wants to know who
   is asking, or to start a C-STORE sub-operation the request did not name, can
   only get that from the association, and handing the association to a handler
