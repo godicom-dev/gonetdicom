@@ -267,3 +267,65 @@ func TestServeCStoreSCPDecodeFailureStatus(t *testing.T) {
 	cancel()
 	<-errCh
 }
+
+// The application stores only datasets it can decode completely. A rejected
+// store must leave the association ready for the next instance.
+func TestServeCStoreSCPRejectsIncompleteDataset(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	var stored atomic.Int32
+	go func() {
+		done <- ae.Serve(ctx, ln, ae.ServerConfig{
+			AETitle:                  "STORESCP",
+			AcceptedAbstractSyntaxes: []string{secondaryCaptureSOPClass},
+			OnCStore: func(_ context.Context, ev ae.StoreEvent) uint16 {
+				if _, err := ev.Decode(); err != nil {
+					return 0xC211
+				}
+				stored.Add(1)
+				return dimse.StatusSuccess
+			},
+		})
+	}()
+	t.Cleanup(func() { cancel(); ln.Close(); <-done })
+	assoc, err := ae.Dial(ctx, ae.Config{
+		AETitle: "STORESCU",
+		PresentationContexts: []ae.PresentationContext{
+			{ID: 1, AbstractSyntax: secondaryCaptureSOPClass, TransferSyntaxes: []string{pdu.ImplicitVRLittleEndian}},
+		},
+	}, ln.Addr().String(), "STORESCP")
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := goldenStoreDataset()
+	for _, tc := range []struct {
+		name    string
+		dataset []byte
+		status  uint16
+		stored  int32
+	}{
+		{"incomplete", valid[:len(valid)-2], 0xC211, 0},
+		{"complete", valid, dimse.StatusSuccess, 1},
+	} {
+		rsp, err := assoc.CStore(ctx, ae.StoreRequest{
+			AffectedSOPClassUID:    secondaryCaptureSOPClass,
+			AffectedSOPInstanceUID: "1.2.3.4.5",
+			Dataset:                tc.dataset,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if rsp.Status != tc.status || stored.Load() != tc.stored {
+			t.Fatalf("%s: status 0x%04x, stored %d; want 0x%04x, %d", tc.name, rsp.Status, stored.Load(), tc.status, tc.stored)
+		}
+	}
+	if err := assoc.Release(ctx); err != nil {
+		t.Fatal(err)
+	}
+}

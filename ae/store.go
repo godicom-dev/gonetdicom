@@ -184,6 +184,11 @@ func (ev StoreEvent) Bytes() ([]byte, error) {
 
 // Decode parses the dataset with the negotiated transfer syntax.
 //
+// Parsing is strict about truncation: a dataset that stops mid-value or
+// mid-element is an error rather than a partial result. A store handler that
+// saw no error would file an instance that was cut on the wire, and the
+// tolerant decoder cannot tell it from a complete one.
+//
 // The error is returned, never hidden: an undecodable store surfaces here,
 // where the one piece of code that can react to it is running. Empty data
 // and a missing negotiated transfer syntax are errors too.
@@ -198,7 +203,7 @@ func (ev StoreEvent) Decode() (*godicom.Dataset, error) {
 	if len(raw) == 0 {
 		return nil, fmt.Errorf("ae: C-STORE dataset is empty")
 	}
-	return godicom.DecodeDataset(raw, godicom.UID(ev.TransferSyntax))
+	return godicom.DecodeDatasetStrict(raw, godicom.UID(ev.TransferSyntax))
 }
 
 // CStore sends a C-STORE-RQ and waits for the C-STORE-RSP.
