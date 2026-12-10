@@ -1,6 +1,7 @@
 package ae
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -14,7 +15,7 @@ import (
 //
 // Three ways to supply the dataset, in the order they take precedence:
 //
-//	Data     — a godicom Dataset, encoded here with the negotiated transfer syntax
+//	Data     — a godicom Dataset, encoded here (and transcoded when TransferSyntax differs)
 //	Dataset  — bytes that are already encoded
 //	Source   — bytes that are opened and read as they go out
 //
@@ -28,10 +29,12 @@ import (
 // presentation context that carries them, and a peer that accepted only the
 // other little-endian syntax — which negotiates, since the two differ only in
 // the VR field — gets ErrTransferSyntaxMismatch instead of bytes labelled with
-// a syntax they are not in. Data is exempt, because the encoder writes whatever
-// syntax the context declares. An empty TransferSyntax with pre-encoded bytes
-// means the caller takes that responsibility; a requestor that read the
-// accepted contexts itself is the case that wants it.
+// a syntax they are not in. Data is encoded here: when TransferSyntax names a
+// different syntax, the pixel data is transcoded into the context's syntax on
+// the way out, and an empty TransferSyntax encodes the dataset into that syntax
+// as it stands. An empty TransferSyntax with pre-encoded bytes means the caller
+// takes that responsibility; a requestor that read the accepted contexts itself
+// is the case that wants it.
 type StoreRequest struct {
 	AffectedSOPClassUID    string
 	AffectedSOPInstanceUID string
@@ -246,7 +249,17 @@ func (a *Association) CStore(ctx context.Context, req StoreRequest) (*StoreResul
 			req.Data = data
 		}
 	}
-	pc, ok := a.contextForStore(req.AffectedSOPClassUID, req.TransferSyntax)
+	// Data is encoded here, so any accepted context for the SOP Class can carry
+	// it: the pixel data is transcoded into whatever the context declares. The
+	// pre-encoded paths still have to find a context whose syntax can carry
+	// their bytes.
+	var pc AcceptedContext
+	var ok bool
+	if req.Data != nil {
+		pc, ok = a.contextByAbstract(req.AffectedSOPClassUID)
+	} else {
+		pc, ok = a.contextForStore(req.AffectedSOPClassUID, req.TransferSyntax)
+	}
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", ErrNoContext, req.AffectedSOPClassUID)
 	}
@@ -264,7 +277,7 @@ func (a *Association) CStore(ctx context.Context, req StoreRequest) (*StoreResul
 
 	payload := req.Dataset
 	if req.Data != nil {
-		encoded, err := req.Data.Encode(godicom.UID(pc.TransferSyntax))
+		encoded, err := encodeStoreData(req.Data, req.TransferSyntax, pc.TransferSyntax)
 		if err != nil {
 			return nil, fmt.Errorf("ae: encode dataset: %w", err)
 		}
@@ -311,6 +324,26 @@ func (a *Association) CStore(ctx context.Context, req StoreRequest) (*StoreResul
 		AffectedSOPClassUID:    rsp.AffectedSOPClassUID,
 		AffectedSOPInstanceUID: rsp.AffectedSOPInstanceUID,
 	}, nil
+}
+
+// encodeStoreData encodes Data for the context. When TransferSyntax names a
+// different syntax, the dataset goes through FileDataset.EncodeTo, which
+// transcodes pixel data; otherwise it is encoded straight into the target.
+func encodeStoreData(data *godicom.Dataset, storedTS, targetTS string) ([]byte, error) {
+	target := godicom.UID(targetTS)
+	if storedTS == "" || storedTS == targetTS {
+		return data.Encode(target)
+	}
+	meta := godicom.NewFileMetaDataset()
+	if err := meta.SetString(godicom.MustTag("TransferSyntaxUID"), storedTS); err != nil {
+		return nil, err
+	}
+	fd := &godicom.FileDataset{Dataset: data, FileMeta: meta}
+	var buf bytes.Buffer
+	if err := fd.EncodeTo(&buf, target); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // sendStoreSource writes a C-STORE-RQ whose dataset comes from src, one
