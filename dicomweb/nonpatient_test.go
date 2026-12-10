@@ -412,6 +412,34 @@ func (s failingNPIStore) GetNonPatientInstance(category, uid string) ([]byte, er
 	return nil, errors.New("open /srv/secret/palettes/" + uid + ": permission denied")
 }
 
+// TestNonPatientMetadataSkipsBinaryValues covers the element filter that keeps
+// bulk values out of the searchable metadata: a stored instance keeps its text
+// attributes and drops a binary VR value instead of indexing the bytes.
+func TestNonPatientMetadataSkipsBinaryValues(t *testing.T) {
+	t.Parallel()
+
+	ds := colorPalette(t, "1.2.3.5.7", "BINARY")
+	ds.Set(godicom.NewDataElement(godicom.MustTag("PixelData"), godicom.VROB, []byte{1, 2, 3, 4}))
+
+	store := dicomweb.NewMemoryStore()
+	if err := store.PutNonPatientInstance("color-palettes", "", encoded(t, ds)); err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	metas, err := store.SearchNonPatientInstances("color-palettes", url.Values{"ContentLabel": {"BINARY"}})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(metas) != 1 {
+		t.Fatalf("search returned %d instances, want 1", len(metas))
+	}
+	if _, ok := metas[0].Get(godicom.MustTag("PixelData")); ok {
+		t.Fatal("PixelData must not be indexed as metadata")
+	}
+	if label, ok := metas[0].GetString(godicom.MustTag("ContentLabel")); !ok || label != "BINARY" {
+		t.Fatalf("ContentLabel = %q, %v", label, ok)
+	}
+}
+
 func (s failingNPIStore) SearchNonPatientInstances(category string, query url.Values) ([]*godicom.Dataset, error) {
 	return nil, errors.New("SELECT * FROM internal.npi failed")
 }

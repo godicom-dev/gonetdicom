@@ -196,7 +196,7 @@ func (s *MemoryStore) PutNonPatientInstance(category, uid string, part10 []byte)
 	// matchNonPatientQuery compare whatever the caller asks for.
 	meta := godicom.NewDataset()
 	for _, elem := range fd.Iter() {
-		if godicom.BytesVR[elem.VR] {
+		if godicom.IsBinaryVR(elem.VR) {
 			continue
 		}
 		meta.Set(elem)
