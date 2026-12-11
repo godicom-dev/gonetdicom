@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-11
+
 ### Added
 - C-STORE transcoding when the accepted presentation context is in a different
   transfer syntax from the stored dataset. `StoreRequest.Data` with
