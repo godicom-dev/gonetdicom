@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-11
+
+### Added
+- An N-service request can name a meta SOP Class for its presentation
+  context: `MetaSOPClassUID` on `CreateRequest`, `SetRequest`, `DeleteRequest`
+  and `ActionRequest`. The command set still names the concrete SOP Class; only
+  the context lookup uses the meta one. This is what Basic Print Management
+  (PS3.4 F.7) requires — the association negotiates Basic Grayscale/Color Print
+  Management Meta while N-CREATE/N-SET/N-DELETE/N-ACTION name Basic Film Session,
+  Basic Film Box and the Image Boxes — and what pynetdicom calls `meta_uid`
+- The SCP accepts an N-service command whose SOP Class the server is configured
+  to serve even when the negotiated context's abstract syntax is the meta class,
+  so a print SCP serves `BasicFilmSession`, `BasicFilmBox` and the Image Box
+  SOP Classes under the print management meta context
+
 ## [0.24.0] - 2026-12-11
 
 ### Added
