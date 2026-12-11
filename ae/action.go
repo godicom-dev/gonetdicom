@@ -17,8 +17,13 @@ const (
 )
 
 // ActionRequest is an N-ACTION-RQ payload (e.g. Storage Commitment request).
+//
+// MetaSOPClassUID, when set, is the meta SOP Class whose presentation context
+// carries the request; the command set still names the concrete SOP Class in
+// RequestedSOPClassUID. See SetRequest for the print management case.
 type ActionRequest struct {
 	RequestedSOPClassUID    string
+	MetaSOPClassUID         string
 	RequestedSOPInstanceUID string
 	ActionTypeID            uint16
 	ActionInformation       []byte
@@ -96,9 +101,13 @@ func (a *Association) NAction(ctx context.Context, req ActionRequest) (*ActionRe
 	if req.RequestedSOPInstanceUID == "" {
 		return nil, fmt.Errorf("ae: N-ACTION missing Requested SOP Instance UID")
 	}
-	pc, ok := a.contextByAbstract(req.RequestedSOPClassUID)
+	pcUID := req.RequestedSOPClassUID
+	if req.MetaSOPClassUID != "" {
+		pcUID = req.MetaSOPClassUID
+	}
+	pc, ok := a.contextByAbstract(pcUID)
 	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrNoContext, req.RequestedSOPClassUID)
+		return nil, fmt.Errorf("%w: %s", ErrNoContext, pcUID)
 	}
 
 	payload := req.ActionInformation

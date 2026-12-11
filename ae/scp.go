@@ -1705,6 +1705,20 @@ func writeStoreSource(ctx context.Context, conn net.Conn, pcid byte, command []b
 	return writeMessageReader(ctx, conn, pcid, command, r, size, maxPDU)
 }
 
+// scpAccepts reports whether the accepted presentation context may carry an
+// N-service whose command names sopClass. Normally the context's abstract
+// syntax is the SOP Class itself; Basic Print Management (PS3.4 F.7) is the
+// exception: the association negotiates Basic Grayscale/Color Print Management
+// Meta while N-CREATE/N-SET/N-DELETE/N-ACTION name the concrete SOP Classes,
+// so the classes the server is configured to serve are the second criterion.
+func scpAccepts(cfg ServerConfig, ac acceptedContext, sopClass string) bool {
+	if ac.AbstractSyntax == sopClass {
+		return true
+	}
+	_, ok := cfg.acceptedContexts().syntaxesFor(sopClass)
+	return ok
+}
+
 func scpHandleNAction(ctx context.Context, conn net.Conn, r *assocReader, cfg ServerConfig, accepted map[byte]acceptedContext, peerMax uint32, pcid byte, rq *dimse.NActionRQ, ds []byte) error {
 	ac, ok := accepted[pcid]
 	status := dcmstatus.SOPClassNotSupported
@@ -1715,7 +1729,7 @@ func scpHandleNAction(ctx context.Context, conn net.Conn, r *assocReader, cfg Se
 		AffectedSOPInstanceUID: rq.RequestedSOPInstanceUID,
 	}
 	var push *EventReportRequest
-	if ok && ac.AbstractSyntax == rq.RequestedSOPClassUID {
+	if ok && scpAccepts(cfg, ac, rq.RequestedSOPClassUID) {
 		var info *godicom.Dataset
 		if len(ds) > 0 {
 			decoded, err := godicom.DecodeDataset(ds, godicom.UID(ac.TransferSyntax))
@@ -1787,7 +1801,7 @@ func scpHandleNAction(ctx context.Context, conn net.Conn, r *assocReader, cfg Se
 func scpHandleNEventReport(ctx context.Context, conn net.Conn, cfg ServerConfig, accepted map[byte]acceptedContext, peerMax uint32, pcid byte, rq *dimse.NEventReportRQ, ds []byte) error {
 	ac, ok := accepted[pcid]
 	status := dcmstatus.SOPClassNotSupported
-	if ok && ac.AbstractSyntax == rq.AffectedSOPClassUID {
+	if ok && scpAccepts(cfg, ac, rq.AffectedSOPClassUID) {
 		var info *godicom.Dataset
 		if len(ds) > 0 {
 			decoded, err := godicom.DecodeDataset(ds, godicom.UID(ac.TransferSyntax))
@@ -1905,7 +1919,7 @@ func scpHandleNGet(ctx context.Context, conn net.Conn, cfg ServerConfig, accepte
 		AffectedSOPClassUID:    rq.RequestedSOPClassUID,
 		AffectedSOPInstanceUID: rq.RequestedSOPInstanceUID,
 	}
-	if ok && ac.AbstractSyntax == rq.RequestedSOPClassUID {
+	if ok && scpAccepts(cfg, ac, rq.RequestedSOPClassUID) {
 		if cfg.OnNGet != nil {
 			result = cfg.OnNGet(ctx, NGetRequest{
 				RequestedSOPClassUID:    rq.RequestedSOPClassUID,
@@ -1934,7 +1948,7 @@ func scpHandleNSet(ctx context.Context, conn net.Conn, cfg ServerConfig, accepte
 		AffectedSOPClassUID:    rq.RequestedSOPClassUID,
 		AffectedSOPInstanceUID: rq.RequestedSOPInstanceUID,
 	}
-	if ok && ac.AbstractSyntax == rq.RequestedSOPClassUID {
+	if ok && scpAccepts(cfg, ac, rq.RequestedSOPClassUID) {
 		var mod *godicom.Dataset
 		if len(ds) > 0 {
 			decoded, err := godicom.DecodeDataset(ds, godicom.UID(ac.TransferSyntax))
@@ -1972,7 +1986,7 @@ func scpHandleNCreate(ctx context.Context, conn net.Conn, cfg ServerConfig, acce
 		AffectedSOPClassUID:    rq.AffectedSOPClassUID,
 		AffectedSOPInstanceUID: rq.AffectedSOPInstanceUID,
 	}
-	if ok && ac.AbstractSyntax == rq.AffectedSOPClassUID {
+	if ok && scpAccepts(cfg, ac, rq.AffectedSOPClassUID) {
 		var attrs *godicom.Dataset
 		if len(ds) > 0 {
 			decoded, err := godicom.DecodeDataset(ds, godicom.UID(ac.TransferSyntax))
@@ -2023,7 +2037,7 @@ func scpHandleNDelete(ctx context.Context, conn net.Conn, cfg ServerConfig, acce
 		AffectedSOPClassUID:    rq.RequestedSOPClassUID,
 		AffectedSOPInstanceUID: rq.RequestedSOPInstanceUID,
 	}
-	if ok && ac.AbstractSyntax == rq.RequestedSOPClassUID {
+	if ok && scpAccepts(cfg, ac, rq.RequestedSOPClassUID) {
 		if cfg.OnNDelete != nil {
 			result = cfg.OnNDelete(ctx, DeleteRequest{
 				RequestedSOPClassUID:    rq.RequestedSOPClassUID,

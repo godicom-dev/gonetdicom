@@ -29,8 +29,16 @@ type NGetResult struct {
 }
 
 // SetRequest is an N-SET-RQ payload.
+//
+// MetaSOPClassUID, when set, is the meta SOP Class whose presentation context
+// carries the request; the command set still names the concrete SOP Class in
+// RequestedSOPClassUID. Basic Print Management (PS3.4 F.7) is the case this
+// exists for: the association negotiates Basic Grayscale/Color Print Management
+// Meta while N-SET names Basic Grayscale/Color Image Box. This is the parameter
+// pynetdicom calls meta_uid.
 type SetRequest struct {
 	RequestedSOPClassUID    string
+	MetaSOPClassUID         string
 	RequestedSOPInstanceUID string
 	ModificationList        []byte
 	ModificationListData    *godicom.Dataset
@@ -46,8 +54,13 @@ type SetResult struct {
 }
 
 // CreateRequest is an N-CREATE-RQ payload.
+//
+// MetaSOPClassUID, when set, is the meta SOP Class whose presentation context
+// carries the request; the command set still names the concrete SOP Class in
+// AffectedSOPClassUID. See SetRequest for the print management case.
 type CreateRequest struct {
 	AffectedSOPClassUID    string
+	MetaSOPClassUID        string
 	AffectedSOPInstanceUID string // optional; empty lets the SCP assign
 	AttributeList          []byte
 	AttributeListData      *godicom.Dataset
@@ -63,8 +76,13 @@ type CreateResult struct {
 }
 
 // DeleteRequest is an N-DELETE-RQ payload.
+//
+// MetaSOPClassUID, when set, is the meta SOP Class whose presentation context
+// carries the request; the command set still names the concrete SOP Class in
+// RequestedSOPClassUID. See SetRequest for the print management case.
 type DeleteRequest struct {
 	RequestedSOPClassUID    string
+	MetaSOPClassUID         string
 	RequestedSOPInstanceUID string
 }
 
@@ -157,9 +175,13 @@ func (a *Association) NSet(ctx context.Context, req SetRequest) (*SetResult, err
 	if req.RequestedSOPInstanceUID == "" {
 		return nil, fmt.Errorf("ae: N-SET missing Requested SOP Instance UID")
 	}
-	pc, ok := a.contextByAbstract(req.RequestedSOPClassUID)
+	pcUID := req.RequestedSOPClassUID
+	if req.MetaSOPClassUID != "" {
+		pcUID = req.MetaSOPClassUID
+	}
+	pc, ok := a.contextByAbstract(pcUID)
 	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrNoContext, req.RequestedSOPClassUID)
+		return nil, fmt.Errorf("%w: %s", ErrNoContext, pcUID)
 	}
 	payload := req.ModificationList
 	if req.ModificationListData != nil {
@@ -219,9 +241,13 @@ func (a *Association) NCreate(ctx context.Context, req CreateRequest) (*CreateRe
 	if req.AffectedSOPClassUID == "" {
 		return nil, fmt.Errorf("ae: N-CREATE missing Affected SOP Class UID")
 	}
-	pc, ok := a.contextByAbstract(req.AffectedSOPClassUID)
+	pcUID := req.AffectedSOPClassUID
+	if req.MetaSOPClassUID != "" {
+		pcUID = req.MetaSOPClassUID
+	}
+	pc, ok := a.contextByAbstract(pcUID)
 	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrNoContext, req.AffectedSOPClassUID)
+		return nil, fmt.Errorf("%w: %s", ErrNoContext, pcUID)
 	}
 	payload := req.AttributeList
 	if req.AttributeListData != nil {
@@ -284,9 +310,13 @@ func (a *Association) NDelete(ctx context.Context, req DeleteRequest) (*DeleteRe
 	if req.RequestedSOPInstanceUID == "" {
 		return nil, fmt.Errorf("ae: N-DELETE missing Requested SOP Instance UID")
 	}
-	pc, ok := a.contextByAbstract(req.RequestedSOPClassUID)
+	pcUID := req.RequestedSOPClassUID
+	if req.MetaSOPClassUID != "" {
+		pcUID = req.MetaSOPClassUID
+	}
+	pc, ok := a.contextByAbstract(pcUID)
 	if !ok {
-		return nil, fmt.Errorf("%w: %s", ErrNoContext, req.RequestedSOPClassUID)
+		return nil, fmt.Errorf("%w: %s", ErrNoContext, pcUID)
 	}
 	msgID := a.nextMessageID()
 	cmd, err := (&dimse.NDeleteRQ{
