@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Per-service presentation contexts, the composition pynetdicom calls
+  `build_context`: `BuildContext` for one abstract syntax and `Contexts` for a
+  list, both proposing `DefaultTransferSyntaxes` and leaving the context IDs for
+  the association to assign (odd values from 1, in order). `ServiceClass.Contexts`
+  builds them for a service's SOP Classes, so an SCU writes
+  `ae.Contexts(ae.ServiceClassStorage.SOPClasses())` or
+  `ae.ServiceClassQueryRetrieve.Contexts()`. `StorageSOPClasses` is the curated
+  120-class list pynetdicom proposes — the full storage set is 170, which does
+  not fit one A-ASSOCIATE-RQ — and `MediaStorageSOPClasses` is the Media Storage
+  Directory class
+- `TestServiceClassListsMatchPynetdicom` checks every service class's SOP Class
+  list against the matching dict in `pynetdicom/sop_class.py`, and
+  `TestStorageListsMatchPynetdicom` does the same for the two generated lists,
+  by parsing the submodule source. An upgraded submodule that adds, removes or
+  moves a class fails the test; `scripts/gen-presentation-contexts.py` is where
+  the two lists are regenerated
+
 ## [0.25.0] - 2026-12-11
 
 ### Added

@@ -234,6 +234,22 @@ res, err := assoc.CStore(ctx, ae.StoreRequest{
 })
 ```
 
+The context is written out by hand above to keep the example explicit.
+`ae.BuildContext` and `ae.Contexts` compose it the way pynetdicom's
+`build_context` does: `ae.DefaultTransferSyntaxes`, context IDs left for the
+association to assign, and more than `ae.MaxPresentationContexts` refused before
+anything goes on the wire.
+
+```go
+contexts, err := ae.Contexts(ae.StorageSOPClasses())     // the curated 120 classes
+contexts, err = ae.ServiceClassQueryRetrieve.Contexts()  // any service class
+```
+
+`StorageSOPClasses` is the subset that fits one A-ASSOCIATE-RQ; the full
+`AllStorageSOPClasses` is 170 and does not. A C-GET SCU needs the query contexts
+plus the storage classes it expects to receive, and 13 + 120 does not fit
+either — name the storage classes it will actually get.
+
 SOP Classes and transfer syntaxes are named by *godicom*'s
 [`uid`](https://pkg.go.dev/github.com/godicom-dev/godicom/uid) package, so
 nothing here needs a UID pasted in; `ae.UIDStrings` converts a list of them to

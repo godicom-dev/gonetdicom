@@ -13,7 +13,9 @@ name the concrete SOP Classes), role selection, user identity, asynchronous
 operations window, SOP
 Class extended and common extended negotiation, storage commitment), streamed
 inbound datasets and streamed handler results, admission control, the SOP Class
-service class table with the statuses each may answer, Query/Retrieve identifier
+service class table with the statuses each may answer, per-service presentation
+contexts (`BuildContext`, `Contexts`, `ServiceClass.Contexts`, and the curated
+`StorageSOPClasses` / `MediaStorageSOPClasses`), Query/Retrieve identifier
 validation, and DICOMweb (WADO-RS including frames, rendered at instance /
 series / study level, and bulkdata, STOW-RS, QIDO-RS with the parameters about
 the answer — `limit`, `offset`, `fuzzymatching`, `includefield` — the

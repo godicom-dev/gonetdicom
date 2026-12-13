@@ -45,7 +45,7 @@ control-PDU decoders are also driven through `ae`.
 | `test_service_storage.py` (24) | `ae/store_*_test.go`, `ae/stream_test.go`, `ae/subops*_test.go` | covered |
 | `test_service_n.py` (51), `test_assoc_n.py` (84) | `ae/n_status_test.go`, `ae/n_test.go`, `ae/action_test.go`, `ae/nevent_test.go` | covered |
 | `test_service_qr.py` (149) | `ae/find_test.go`, `ae/retrieve_test.go`, `ae/move_*_test.go`, `ae/subops_e2e_test.go`, `ae/validate_test.go`, `ae/qrmodel_test.go`, `ae/model_passthrough_test.go` | covered — including the per-model level tables (see gap 1) |
-| `test_presentation.py` (99) | `ae/contexts_test.go`, `ae/pc_negotiation_e2e_test.go`, `ae/role_*_test.go`, `ae/server_test.go` | partial — the negotiation half is covered; `build_context` and the 22 per-service context lists have no counterpart (see "What is still missing") |
+| `test_presentation.py` (99) | `ae/contexts_test.go`, `ae/pc_negotiation_e2e_test.go`, `ae/role_*_test.go`, `ae/server_test.go`, `ae/sopclasses_test.go` | covered — negotiation, and the composition pynetdicom calls `build_context`: `BuildContext`, `Contexts`, `ServiceClass.Contexts`, plus the curated storage and Media Storage lists (`ae/sopclasses.go`). `ae/presentation_parity_test.go` checks every service class against the matching dict in `pynetdicom/pynetdicom/sop_class.py` by source parsing |
 | `test_acse.py` (85) | `ae/handshake_test.go`, `ae/acse_robustness_test.go`, `ae/admit_test.go`, `ae/identity_test.go`, `ae/negotiation_test.go` | partial — see below |
 | `test_ae.py` (102) | `ae/scp.go`/`Config`/`ServerConfig` + the tests above | partial — see below |
 | `test_assoc.py` (213) | `ae/assoc_test.go`, `ae/release_test.go`, `ae/negotiation_test.go` | partial — see below |
@@ -324,17 +324,18 @@ the type system and 0x0122.
 ## What is still missing
 
 The list below is what pynetdicom has and this package does not, named as
-features rather than as test counts. Three items that used to be spread across
+features rather than as test counts. Four items that used to be spread across
 gaps 2–5 are closed and are not on it: per-SOP-Class transfer syntaxes at the
 acceptor (`ServerConfig.AcceptedContexts`), the requestor's view of the contexts
 an acceptor refused (`Association.RejectedContexts`, and `NoContextError` when
-none were accepted), and a registry of live associations (`ae.NewServer` with
-`Associations` and `AbortAll`).
+none were accepted), a registry of live associations (`ae.NewServer` with
+`Associations` and `AbortAll`), and the per-service presentation-context
+composition (`BuildContext`, `Contexts`, `ServiceClass.Contexts`,
+`StorageSOPClasses`, `MediaStorageSOPClasses`).
 
 | Missing | pynetdicom | Here | Note |
 |---|---|---|---|
 | The eight command-line tools | `apps/{echoscu,echoscp,storescu,storescp,findscu,getscu,movescu,qrscp}` — 4322 lines of app over 6939 lines of end-to-end tests, including a Q/R SCP with its own handler database | `examples/` — one runnable program per service, each starting its own SCP on a loopback port | The largest absence, and the one least worth closing. These are the reference implementation's own test harnesses: `storescu` exists so `storescp` can be tested, and both exist so the library can be. What an operator wants from them is a way to see the API work, which `go run ./examples/find` answers without eight more binaries to maintain — a real CLI would need argument parsing, a file layout and a configuration format, and each of those is a decision this library should not make for its users |
-| Per-service presentation context lists | 22 constants — `QueryRetrievePresentationContexts`, `PrintManagementPresentationContexts`, `ModalityPerformedPresentationContexts`, `UnifiedProcedurePresentationContexts`, … — plus `build_context(uid)` | `ServiceClass.SOPClasses()` and `DefaultTransferSyntaxes`, composed by the caller | 22 of the 99 `test_presentation.py` cases. They assert that a list holds the right UIDs and the default syntaxes; the UIDs come from the service class table, so the missing part is the composition, not the data |
 | `register_uid` | a private SOP Class is registered into the service-class table at run time | the table is static; a private UID answers `ServiceClassUnknown` and gets the general status set | Deliberate — a package-level mutable table is global state every other association has to agree with — but it is an absence, not a covered behaviour |
 | An association handle inside an SCP handler | `event.assoc`, so a handler can `send_c_store`, `send_n_event_report` or `send_c_find` on the connection it is serving | handlers receive `(ctx, req)`; the two protocol uses are purpose-built: C-GET and C-MOVE sub-operations store over the association, and an N-ACTION handler returns an `*EventReportRequest` to push the Storage Commitment report back | The gap shows up in a third-party service class that wants to initiate on an accepted association, not in DIMSE itself |
 
