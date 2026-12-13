@@ -552,3 +552,9 @@ When a gap above is closed, move the line rather than adding a paragraph, and
 re-run `go test ./... -cover` to update the table. If a new pynetdicom module
 appears (`git -C pynetdicom pull`), add a row even if the answer is "out of
 scope" — the value of this file is that the absences are written down.
+
+`TestParityLedgerNamesEveryPynetdicomTest` enforces that rule for the test
+table: every `test_*.py` under `pynetdicom/pynetdicom/tests` has to be named
+here, and every `test_*.py` named here has to exist. An upgraded submodule
+therefore fails a test until the new module is classified, which is what keeps
+this file from drifting the way it did before the 2026-12 pass.
