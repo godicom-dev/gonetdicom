@@ -31,6 +31,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godicom-dev/godicom"
 	"github.com/godicom-dev/godicom/uid"
 	"github.com/godicom-dev/gonetdicom/ae"
 	"github.com/godicom-dev/gonetdicom/dimse"
@@ -161,7 +162,7 @@ func TestInteropGoSCUToPythonSCP(t *testing.T) {
 
 	script := `
 from pynetdicom import AE, evt
-from pynetdicom.sop_class import BasicGrayscalePrintManagementMeta
+from pynetdicom.sop_class import BasicGrayscalePrintManagementMeta, CTImageStorage
 from pydicom.dataset import Dataset
 
 def on_n_create(event):
@@ -171,10 +172,18 @@ def on_n_create(event):
     ds.AffectedSOPInstanceUID = "1.2.3.4.5"
     return 0x0000, ds
 
+def on_c_store(event):
+    # Reaching this handler at all means pynetdicom parsed the command set and
+    # the dataset our client sent, in that order.
+    print("STORE", event.dataset.PatientID, flush=True)
+    return 0x0000
+
 ae = AE(ae_title="PYSCP")
 ae.add_supported_context(BasicGrayscalePrintManagementMeta)
+ae.add_supported_context(CTImageStorage)
 server = ae.start_server(("127.0.0.1", 0), block=False,
-                         evt_handlers=[(evt.EVT_N_CREATE, on_n_create)])
+                         evt_handlers=[(evt.EVT_N_CREATE, on_n_create),
+                                       (evt.EVT_C_STORE, on_c_store)])
 print("READY", server.server_address[1], flush=True)
 server.serve_forever()
 `
@@ -222,16 +231,24 @@ server.serve_forever()
 
 	meta := string(uid.BasicGrayscalePrintManagementMeta)
 	session := string(uid.BasicFilmSession)
+	ct := string(uid.CTImageStorage)
 
 	dialCtx, dialCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer dialCancel()
 	assoc, err := ae.Dial(dialCtx, ae.Config{
 		AETitle: "GOSCU",
-		PresentationContexts: []ae.PresentationContext{{
-			ID:               1,
-			AbstractSyntax:   meta,
-			TransferSyntaxes: []string{pdu.ImplicitVRLittleEndian},
-		}},
+		PresentationContexts: []ae.PresentationContext{
+			{
+				ID:               1,
+				AbstractSyntax:   meta,
+				TransferSyntaxes: []string{pdu.ImplicitVRLittleEndian},
+			},
+			{
+				ID:               3,
+				AbstractSyntax:   ct,
+				TransferSyntaxes: []string{pdu.ImplicitVRLittleEndian},
+			},
+		},
 	}, net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), "PYSCP")
 	if err != nil {
 		t.Fatalf("dial: %v", err)
@@ -264,5 +281,35 @@ server.serve_forever()
 	}
 	if testing.Verbose() {
 		fmt.Println("interop: pynetdicom SCP saw", line)
+	}
+
+	// A C-STORE exercises the other half of the encoder: a command set
+	// followed by a dataset, which the N-CREATE above (no attribute list)
+	// does not.
+	ds := godicom.NewDataset()
+	ds.Set(godicom.NewDataElement(godicom.MustTag("SOPClassUID"), godicom.VRUI, ct))
+	ds.Set(godicom.NewDataElement(godicom.MustTag("SOPInstanceUID"), godicom.VRUI, "1.2.3.4.6"))
+	ds.Set(godicom.NewDataElement(godicom.MustTag("PatientID"), godicom.VRLO, "INTEROP"))
+	storeRes, err := assoc.CStore(dialCtx, ae.StoreRequest{
+		AffectedSOPClassUID:    ct,
+		AffectedSOPInstanceUID: "1.2.3.4.6",
+		Data:                   ds,
+	})
+	if err != nil {
+		t.Fatalf("C-STORE: %v", err)
+	}
+	if storeRes.Status != dimse.StatusSuccess {
+		t.Fatalf("C-STORE status 0x%04X", storeRes.Status)
+	}
+
+	line, ok = nextLine()
+	if !ok {
+		t.Fatalf("pynetdicom SCP printed no STORE line")
+	}
+	if want := "STORE INTEROP"; strings.TrimSpace(line) != want {
+		t.Errorf("real SCP decoded %q, want %q", line, want)
+	}
+	if testing.Verbose() {
+		fmt.Println("interop: pynetdicom SCP decoded", line)
 	}
 }

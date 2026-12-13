@@ -744,9 +744,19 @@ func (a *Association) recvMessagePC(ctx context.Context) (pcid byte, command []b
 				if pcid == 0 {
 					pcid = pdv.ContextID
 				}
-				cmdBuf = append(cmdBuf, pdv.Fragment()...)
-				if !pdv.IsLast() {
-					continue
+				// The command part ends at its final fragment. Implementations
+				// we interoperate with set the last-fragment bit there even
+				// when a dataset follows; the bit marks the end of the command
+				// part, and Command Data Set Type says whether a dataset
+				// follows. An encoder that clears the bit there ends the part
+				// with the first data fragment instead.
+				if pdv.IsCommand() {
+					cmdBuf = append(cmdBuf, pdv.Fragment()...)
+					if !pdv.IsLast() {
+						continue
+					}
+				} else if len(cmdBuf) == 0 {
+					return 0, nil, nil, fmt.Errorf("%w: data fragment before command set", errMalformedCommand)
 				}
 				hasDS, err := dimse.CommandHasDataset(cmdBuf)
 				if err != nil {
@@ -754,12 +764,19 @@ func (a *Association) recvMessagePC(ctx context.Context) (pcid byte, command []b
 				}
 				logDIMSE(ctx, "recv", pcid, cmdBuf)
 				if !hasDS {
+					if !pdv.IsCommand() {
+						return 0, nil, nil, fmt.Errorf("%w: data set follows a command set that names none", errMalformedCommand)
+					}
 					return pcid, cmdBuf, nil, nil
 				}
-				// Fragments of the dataset that shared this P-DATA with the
-				// command set are already in hand; queue them so the pull
-				// reads them before touching the socket again.
-				pending = append(pending, p.PDVs[i+1:]...)
+				// Fragments of the dataset from the first data fragment on are
+				// already in hand; queue them so the pull reads them before
+				// touching the socket again.
+				start := i
+				if pdv.IsCommand() {
+					start = i + 1
+				}
+				pending = append(pending, p.PDVs[start:]...)
 				return pcid, cmdBuf, newPullBody(pull), nil
 			}
 		case *pdu.AAbort:

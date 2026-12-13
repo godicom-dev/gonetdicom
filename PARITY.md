@@ -376,7 +376,11 @@ this package against a real pynetdicom:
 | Test | Path |
 |---|---|
 | `TestInteropPythonSCUToGoSCP` | pynetdicom SCU → our SCP: C-ECHO, C-STORE, then N-CREATE that names the print management meta SOP Class for the context and Basic Film Session in the command |
-| `TestInteropGoSCUToPythonSCP` | our SCU → a pynetdicom SCP that accepts the meta SOP Class: N-CREATE with `MetaSOPClassUID`, and the real SCP is required to report the command named Basic Film Session |
+| `TestInteropGoSCUToPythonSCP` | our SCU → a pynetdicom SCP that accepts the meta SOP Class: N-CREATE with `MetaSOPClassUID` (the real SCP is required to report the command named Basic Film Session), then a C-STORE whose dataset the real SCP decodes |
+
+`TestReaderAcceptsBothCommandPartEndings` covers the same boundary without a
+Python: it drives our SCP with a hand-built C-STORE in both command-part
+framings, so the reader is exercised even where the interop tests skip.
 
 They exist because reading two implementations side by side is not evidence of
 interoperability. The print management meta SOP Class — pynetdicom's
@@ -394,12 +398,21 @@ Two behaviours the tests pinned down, both worth knowing:
   instance, either in the command or in the returned Attribute List. A handler
   that returns neither is answered 0x0110 by pynetdicom, and the same rule is
   why `scpHandleNCreate` mints an instance UID when the handler leaves one empty.
+- **The last-fragment bit on a command fragment ends the command part, not the
+  message.** pynetdicom, DCMTK and this package's writer all set it on the final
+  command fragment even when a dataset follows, and say a dataset is there with
+  Command Data Set Type; a strict reading of the bit would make the data
+  fragments a message with no command set. Our reader accepts both that form and
+  the one where the bit is clear and the first data fragment ends the command
+  part — see `TestReaderAcceptsBothCommandPartEndings`.
 - **pynetdicom announces a dataset it does not send** when the Attribute List
   encodes to zero bytes: `encode_msg` skips the P-DATA, but the command's
-  Command Data Set Type still says a dataset follows, so a strict receiver waits
-  for it until the DIMSE timeout. Ours sets `HasDataset` from the encoded
-  payload's length, so this package does not produce it; against a pynetdicom
-  SCU the test sends a non-empty list, which is what a real print client sends.
+  Command Data Set Type still says a dataset follows, so a receiver waits for
+  it until the peer's own DIMSE timeout. Nothing on the wire distinguishes that
+  from a dataset that arrives in a later P-DATA-TF, so ours waits too; this
+  package does not produce the claim (`HasDataset` comes from the encoded
+  payload's length), and the interop test sends a non-empty list, which is what
+  a real print client sends.
 
 ## If you want to move the number
 

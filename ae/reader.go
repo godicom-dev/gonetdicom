@@ -132,17 +132,38 @@ func (r *assocReader) run(ctx context.Context, conn net.Conn, ch chan<- inbound)
 			}
 
 			if !inBody {
-				cmdBuf = append(cmdBuf, frag...)
-				if !pdv.IsLast() {
-					continue
+				// The command part ends at its final fragment: every
+				// implementation we interoperate with sets the last-fragment
+				// bit there even when a dataset follows (pynetdicom, DCMTK, and
+				// this package's own writer), so the bit marks the end of the
+				// command *part*. Command Data Set Type says whether a dataset
+				// follows. An encoder that clears the bit on its final command
+				// fragment ends the part with the first data fragment instead;
+				// both are accepted.
+				if pdv.IsCommand() {
+					cmdBuf = append(cmdBuf, frag...)
+					if !pdv.IsLast() {
+						continue
+					}
+				} else if len(cmdBuf) == 0 {
+					send(inbound{Err: fmt.Errorf("%w: data fragment before command set", errMalformedCommand)})
+					return
 				}
 				hasDS, err := dimse.CommandHasDataset(cmdBuf)
 				if err != nil {
 					send(inbound{Err: fmt.Errorf("%w: %w", errMalformedCommand, err)})
 					return
 				}
+				logDIMSE(ctx, "recv", pcid, cmdBuf)
 				if !hasDS {
-					logDIMSE(ctx, "recv", pcid, cmdBuf)
+					if !pdv.IsCommand() {
+						// The wire carries a data fragment for a message whose
+						// command set says it has none. The two disagree, and
+						// handing the handler a dataset the command denies is
+						// worse than refusing the message.
+						send(inbound{Err: fmt.Errorf("%w: data set follows a command set that names none", errMalformedCommand)})
+						return
+					}
 					if !send(inbound{ContextID: pcid, Command: cmdBuf}) {
 						return
 					}
@@ -154,14 +175,16 @@ func (r *assocReader) run(ctx context.Context, conn net.Conn, ch chan<- inbound)
 				// handler is already running while the first data fragment
 				// is still on the wire.
 				body = newMsgBody()
-				logDIMSE(ctx, "recv", pcid, cmdBuf)
 				if !send(inbound{ContextID: pcid, Command: cmdBuf, Body: body}) {
 					body.finish(errReaderStopped)
 					return
 				}
 				cmdBuf = nil
 				inBody = true
-				continue
+				if pdv.IsCommand() {
+					continue // the dataset arrives in later fragments
+				}
+				// Fall through: this data fragment is the first of the dataset.
 			}
 
 			// Handing a fragment to a closed body means the handler is done
