@@ -384,6 +384,9 @@ this package against a real pynetdicom:
 |---|---|
 | `TestInteropPythonSCUToGoSCP` | pynetdicom SCU → our SCP: C-ECHO, C-STORE, then N-CREATE that names the print management meta SOP Class for the context and Basic Film Session in the command |
 | `TestInteropGoSCUToPythonSCP` | our SCU → a pynetdicom SCP that accepts the meta SOP Class: N-CREATE with `MetaSOPClassUID` (the real SCP is required to report the command named Basic Film Session), then a C-STORE whose dataset the real SCP decodes |
+| `TestInteropPythonSCUToGoSCPCFind` | pynetdicom C-FIND → our SCP: the handler must see the request identifier, the SCU must see two matches and the final Success |
+| `TestInteropGoSCUToPythonSCPCFind` | our C-FIND → a pynetdicom SCP: two Pending matches, the identifiers, and the final Success |
+| `TestInteropPythonSCUToGoSCPMove` | three parties: pynetdicom asks our SCP for a C-MOVE, our SCP opens a second association to a pynetdicom Storage SCP, and the instance must arrive there |
 
 `TestReaderAcceptsBothCommandPartEndings` covers the same boundary without a
 Python: it drives our SCP with a hand-built C-STORE in both command-part
@@ -399,7 +402,7 @@ Run them with `python -m venv .interop-venv` and
 `.interop-venv/Scripts/python.exe -m pip install pynetdicom` (see the file's
 header); they skip when no Python with pynetdicom is present.
 
-Two behaviours the tests pinned down, both worth knowing:
+Four behaviours the tests pinned down, all worth knowing:
 
 - **Part 7 10.1.5.1.4**: a Success N-CREATE-RSP must name the created
   instance, either in the command or in the returned Attribute List. A handler
@@ -420,6 +423,19 @@ Two behaviours the tests pinned down, both worth knowing:
   package does not produce the claim (`HasDataset` comes from the encoded
   payload's length), and the interop test sends a non-empty list, which is what
   a real print client sends.
+- **Role-selection flags on the acceptor are the requestor's roles.**
+  `ServerConfig.RoleSelections` with `SCPRole` true accepts the requestor
+  acting as SCP, which is what a C-GET SCP needs so the stores can go back on
+  the association the request arrived on; it does not say this server will be
+  SCP. The field's comment said "acceptor capabilities", and following it
+  made the C-GET interop test refuse the one role the operation cannot do
+  without. The code was right (PS3.8 D.3.3.2); the sentence was not.
+- **Our C-MOVE SCP opens the batch with a Pending**, carrying
+  Number of Remaining Sub-operations = Total before the first store, so an SCU
+  whose first C-STORE takes minutes still has something to read; pynetdicom's
+  SCP sends only the per-sub-operation Pending. One instance therefore produces
+  two Pending responses from us and one from pynetdicom. Pending responses are
+  optional (PS3.4 C.4.3.1.3), and the final status and counts agree on both.
 
 ## If you want to move the number
 

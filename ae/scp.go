@@ -198,9 +198,19 @@ type ServerConfig struct {
 	// Used when MovePlan.Destination is nil. A handler that looks the peer up
 	// itself sets MovePlan.Destination and leaves this map unused.
 	MoveDestinations map[string]MoveDestination
-	// RoleSelections lists SOP Classes for which this SCP supports non-default
-	// SCP/SCU roles (values are the *acceptor* capabilities). Empty means
-	// default roles only (requestor=SCU, acceptor=SCP) and no role reply items.
+	// RoleSelections lists the SCP/SCU Role Selection proposals this SCP
+	// accepts, per SOP Class. The two flags are the *requestor's* proposed
+	// roles, not this server's: SCURole true accepts the requestor acting as
+	// SCU, SCPRole true accepts it acting as SCP. A C-GET SCP needs the
+	// requestor's SCP role accepted, because the stores go out on the
+	// association the C-GET arrived on — the server is the SCU for them.
+	// Accepting a role for the requestor is the same act as taking its
+	// complement for the server (PS3.8 D.3.3.2).
+	//
+	// This is pynetdicom's add_supported_context(scu_role=..., scp_role=...) on
+	// the acceptor side; role.go holds the outcome table. Empty means no
+	// proposal is answered and the default roles apply (requestor SCU,
+	// acceptor SCP).
 	RoleSelections []pdu.RoleSelection
 	// OnUserIdentity verifies a User Identity RQ item. Nil means identity is
 	// ignored and the association is accepted without an AC response item
