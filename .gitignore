@@ -19,3 +19,4 @@ coverage.html
 
 # Local notes
 *.local.md
+.interop-venv/

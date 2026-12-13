@@ -368,6 +368,39 @@ structure (PS3.4 C.6.2.1.1), nine UIDs against three level lists, and it buys
 three refusals a handler cannot recover from. Everything that needs the key
 attributes themselves stays on the application side, behind the same hook.
 
+### Interop tests
+
+`ae/interop_pynetdicom_test.go` runs a real pynetdicom against this package and
+this package against a real pynetdicom:
+
+| Test | Path |
+|---|---|
+| `TestInteropPythonSCUToGoSCP` | pynetdicom SCU → our SCP: C-ECHO, C-STORE, then N-CREATE that names the print management meta SOP Class for the context and Basic Film Session in the command |
+| `TestInteropGoSCUToPythonSCP` | our SCU → a pynetdicom SCP that accepts the meta SOP Class: N-CREATE with `MetaSOPClassUID`, and the real SCP is required to report the command named Basic Film Session |
+
+They exist because reading two implementations side by side is not evidence of
+interoperability. The print management meta SOP Class — pynetdicom's
+`send_n_create(..., meta_uid=...)` — was a gap that only surfaced when a printer
+was driven through it, and it is exactly the kind of difference this table is
+supposed to name.
+
+Run them with `python -m venv .interop-venv` and
+`.interop-venv/Scripts/python.exe -m pip install pynetdicom` (see the file's
+header); they skip when no Python with pynetdicom is present.
+
+Two behaviours the tests pinned down, both worth knowing:
+
+- **Part 7 10.1.5.1.4**: a Success N-CREATE-RSP must name the created
+  instance, either in the command or in the returned Attribute List. A handler
+  that returns neither is answered 0x0110 by pynetdicom, and the same rule is
+  why `scpHandleNCreate` mints an instance UID when the handler leaves one empty.
+- **pynetdicom announces a dataset it does not send** when the Attribute List
+  encodes to zero bytes: `encode_msg` skips the P-DATA, but the command's
+  Command Data Set Type still says a dataset follows, so a strict receiver waits
+  for it until the DIMSE timeout. Ours sets `HasDataset` from the encoded
+  payload's length, so this package does not produce it; against a pynetdicom
+  SCU the test sends a non-empty list, which is what a real print client sends.
+
 ## If you want to move the number
 
 Two items used to sit here with reasons about this package — "a generator to be

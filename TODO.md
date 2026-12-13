@@ -5,9 +5,12 @@ this file tracks deferred work.
 
 ## Status
 
-v0.24.0, on [godicom](https://github.com/godicom-dev/godicom) `v0.43.0`:
+v0.25.0, on [godicom](https://github.com/godicom-dev/godicom) `v0.43.0`:
 DIMSE (association, C-ECHO / C-STORE / C-FIND / C-MOVE / C-GET / C-CANCEL,
-DIMSE-N, role selection, user identity, asynchronous operations window, SOP
+DIMSE-N including meta SOP Class selection (`MetaSOPClassUID`, so Basic Print
+Management negotiates the print management meta SOP Class while its commands
+name the concrete SOP Classes), role selection, user identity, asynchronous
+operations window, SOP
 Class extended and common extended negotiation, storage commitment), streamed
 inbound datasets and streamed handler results, admission control, the SOP Class
 service class table with the statuses each may answer, Query/Retrieve identifier
