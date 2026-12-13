@@ -39,10 +39,6 @@ rather than a raw test count.
 
 - Full SCP framework parity with pynetdicom
 - DICOM WebSockets
-- The association handle inside an SCP handler: a handler that wants to know who
-  is asking, or to start a C-STORE sub-operation the request did not name, can
-  only get that from the association, and handing the association to a handler
-  hands it the `event.Set` state machine. This needs an ADR, not a signature
 - Retrieval Capabilities (PS3.18 8.9), which no DICOMweb implementation in Go
   has and pynetdicom does not implement either
 - Production origin-server auth and persistence backends
@@ -50,7 +46,18 @@ rather than a raw test count.
   against this module's own SCP; it cannot tell us what a second archive's
   timing does to the same loop
 
+## Decided
+
+- The association handle inside an SCP handler is not going to be an
+  `*Association`. Identity is the context's `AssocInfo`; initiation stays with
+  the two named paths (C-GET's `StoreRequest` items and the
+  `*EventReportRequest` return of `NActionHandler`), and a general handle
+  returns only with an asynchronous-operations implementation. See
+  [ADR 0003](docs/adr/0003-scp-handler-association.md), which also records the
+  shape a third-party initiation would get.
+
 ## See also
 
 - [README.md](README.md)
 - [CHANGELOG.md](CHANGELOG.md)
+- [docs/adr/](docs/adr/)
