@@ -1,6 +1,13 @@
 package ae
 
-import "github.com/godicom-dev/godicom/uid"
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+
+	"github.com/godicom-dev/godicom/uid"
+)
 
 // ServiceClass is the DIMSE service class a SOP Class belongs to: the set of
 // operations it answers, and therefore the presentation contexts a peer has to
@@ -61,6 +68,8 @@ func (c ServiceClass) String() string {
 // SOPClasses are package state, and a caller that sorts or truncates its copy
 // must not reorder what the next caller sees.
 func (c ServiceClass) SOPClasses() []string {
+	serviceClassMu.RLock()
+	defer serviceClassMu.RUnlock()
 	return append([]string(nil), sopClassesByService[c]...)
 }
 
@@ -84,6 +93,8 @@ func ServiceClasses() []ServiceClass {
 // list, because they are not abstract syntaxes -- proposing one as a
 // presentation context is refused, and listing it would invite exactly that.
 func ServiceClassOf(u string) ServiceClass {
+	serviceClassMu.RLock()
+	defer serviceClassMu.RUnlock()
 	return serviceClassByUID[u]
 }
 
@@ -251,6 +262,11 @@ var sopClassesByService = map[ServiceClass][]string{
 	),
 }
 
+// serviceClassMu guards sopClassesByService and serviceClassByUID. The
+// standard table is built once and read many times; RegisterSOPClass is what
+// makes the lock necessary.
+var serviceClassMu sync.RWMutex
+
 // serviceClassByUID is the reverse index, built once. A map is not ordered, so
 // it is built by walking serviceClassesInOrder.
 var serviceClassByUID = buildServiceClassIndex()
@@ -267,4 +283,66 @@ func buildServiceClassIndex() map[string]ServiceClass {
 	index[string(uid.Storage)] = ServiceClassStorage
 	index[string(uid.UnifiedWorklistAndProcedureStep)] = ServiceClassUnifiedProcedureStep
 	return index
+}
+
+// RegisterSOPClass adds u to class's SOP Classes and to the package's lookup
+// table, so ServiceClassOf(u) answers class and class.SOPClasses() includes u.
+// It is the Go counterpart of pynetdicom's register_uid: a private SOP Class
+// served as one of the standard services.
+//
+// Registration is process-wide and safe for concurrent use, and it is meant to
+// last the process — call it before serving, not per association. Two pieces
+// of pynetdicom's signature have no analogue here: Go has no package-level
+// names to create, so the caller keeps the UID itself rather than getting a
+// keyword constant; and a private Query/Retrieve class needs no message type,
+// because a model with no hierarchy table is passed to the handler unexamined
+// (see qrmodel.go), the same policy as a SOP Class not listed in
+// AcceptedAbstractSyntaxes.
+//
+// A UID that already belongs to a different class is refused rather than
+// remapped: ServiceClassOf has to give one answer, and registration order is
+// not a good way to choose it. Registering the same mapping twice is a no-op.
+//
+// A class outside this package's constants is accepted; its responses are
+// classified with the general status set, which is what pynetdicom's base
+// ServiceClass does. It is not added to ServiceClasses(), which lists the
+// standard classes.
+func RegisterSOPClass(u string, class ServiceClass) error {
+	if u == "" {
+		return errors.New("ae: RegisterSOPClass: empty UID")
+	}
+	if class == ServiceClassUnknown {
+		return fmt.Errorf("ae: RegisterSOPClass: %s has no service class", u)
+	}
+
+	serviceClassMu.Lock()
+	defer serviceClassMu.Unlock()
+
+	if existing, ok := serviceClassByUID[u]; ok {
+		if existing == class {
+			return nil
+		}
+		return fmt.Errorf("ae: RegisterSOPClass: %s already belongs to %s, not %s",
+			u, existing, class)
+	}
+	serviceClassByUID[u] = class
+	sopClassesByService[class] = append(sopClassesByService[class], u)
+	return nil
+}
+
+// unregisterSOPClass removes u so a test does not leave the process-wide table
+// changed for the tests after it. Registration is meant to last the process,
+// which is why there is no exported counterpart.
+func unregisterSOPClass(u string) {
+	serviceClassMu.Lock()
+	defer serviceClassMu.Unlock()
+
+	class, ok := serviceClassByUID[u]
+	if !ok {
+		return
+	}
+	delete(serviceClassByUID, u)
+	if i := slices.Index(sopClassesByService[class], u); i >= 0 {
+		sopClassesByService[class] = slices.Delete(sopClassesByService[class], i, i+1)
+	}
 }

@@ -324,19 +324,25 @@ the type system and 0x0122.
 ## What is still missing
 
 The list below is what pynetdicom has and this package does not, named as
-features rather than as test counts. Four items that used to be spread across
+features rather than as test counts. Five items that used to be spread across
 gaps 2–5 are closed and are not on it: per-SOP-Class transfer syntaxes at the
 acceptor (`ServerConfig.AcceptedContexts`), the requestor's view of the contexts
 an acceptor refused (`Association.RejectedContexts`, and `NoContextError` when
 none were accepted), a registry of live associations (`ae.NewServer` with
-`Associations` and `AbortAll`), and the per-service presentation-context
+`Associations` and `AbortAll`), the per-service presentation-context
 composition (`BuildContext`, `Contexts`, `ServiceClass.Contexts`,
-`StorageSOPClasses`, `MediaStorageSOPClasses`).
+`StorageSOPClasses`, `MediaStorageSOPClasses`), and run-time registration of a
+private SOP Class (`ae.RegisterSOPClass`). Registration is process-wide and
+lock-guarded, which is what pynetdicom's `register_uid` is; two pieces of its
+signature have no analogue here — Go has no package-level names to create, so
+the caller keeps the UID instead of getting a keyword constant, and a private
+Query/Retrieve class names no message type because a model with no hierarchy
+table is passed to the handler unexamined, the same policy as a SOP Class not
+listed in `AcceptedAbstractSyntaxes`.
 
 | Missing | pynetdicom | Here | Note |
 |---|---|---|---|
 | The eight command-line tools | `apps/{echoscu,echoscp,storescu,storescp,findscu,getscu,movescu,qrscp}` — 4322 lines of app over 6939 lines of end-to-end tests, including a Q/R SCP with its own handler database | `examples/` — one runnable program per service, each starting its own SCP on a loopback port | The largest absence, and the one least worth closing. These are the reference implementation's own test harnesses: `storescu` exists so `storescp` can be tested, and both exist so the library can be. What an operator wants from them is a way to see the API work, which `go run ./examples/find` answers without eight more binaries to maintain — a real CLI would need argument parsing, a file layout and a configuration format, and each of those is a decision this library should not make for its users |
-| `register_uid` | a private SOP Class is registered into the service-class table at run time | the table is static; a private UID answers `ServiceClassUnknown` and gets the general status set | Deliberate — a package-level mutable table is global state every other association has to agree with — but it is an absence, not a covered behaviour |
 | An association handle inside an SCP handler | `event.assoc`, so a handler can `send_c_store`, `send_n_event_report` or `send_c_find` on the connection it is serving | handlers receive `(ctx, req)`; the two protocol uses are purpose-built: C-GET and C-MOVE sub-operations store over the association, and an N-ACTION handler returns an `*EventReportRequest` to push the Storage Commitment report back | The gap shows up in a third-party service class that wants to initiate on an accepted association, not in DIMSE itself |
 
 `require_calling_aet` left this table with `ServerConfig.RequiredCallingAETitles`: it is

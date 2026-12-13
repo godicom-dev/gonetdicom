@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `RegisterSOPClass`: a private SOP Class can be registered as one of the
+  standard services, so `ServiceClassOf` answers it and the class's
+  `SOPClasses` includes it — pynetdicom's `register_uid`. Registration is
+  process-wide, safe for concurrent use and meant to be done before serving; a
+  UID that already belongs to another class is refused rather than remapped,
+  and a class outside the standard constants is accepted and classified with
+  the general status set. There is no keyword constant to create (Go has no
+  package-level dynamic names) and no Query/Retrieve message type to name: a
+  model with no hierarchy table is passed to the handler unexamined
 - Per-service presentation contexts, the composition pynetdicom calls
   `build_context`: `BuildContext` for one abstract syntax and `Contexts` for a
   list, both proposing `DefaultTransferSyntaxes` and leaving the context IDs for
