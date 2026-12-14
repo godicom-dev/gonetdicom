@@ -14,8 +14,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   AC item was reading our statement as the peer's. The hook's decision is now
   kept on the association and readable from `AssocInfo.CommonExtendedNegotiation`;
   the AC carries none
+- The A-ASSOCIATE decoders silently skipped unrecognized item types in the
+  variable items and in the presentation-context sub-items, which are closed
+  sets (PS3.8 9.3.2, 9.3.2.2). A peer sending one was accepted with the item
+  dropped, when the standard gives that its own answer — A-ABORT with
+  "unrecognized PDU parameter". Unknown types there are now decode errors;
+  unknown *user-information* sub-items stay ignored, as PS3.8 D.2 requires
 
 ### Added
+- A rejection-surface differential against pynetdicom: 28 malformed PDUs —
+  mislabelled types, lying lengths, overrunning items, unknown item types at
+  each level, an oversized PDV, a bodied A-RELEASE-RQ and an undefined PDU
+  type — are offered to our reader and to pynetdicom's `decode`, and the two
+  accept/reject verdicts are compared. Five divergences are recorded with
+  reasons, including the one where pynetdicom departs from PS3.8 D.2 by
+  rejecting an unknown user-information sub-item
 - A PDU corpus differential against pynetdicom: the 17 PDUs its own test suite
   ships are decoded by our reader, then truncated, bit-flipped and
   length-corrupted, with the invariant that anything that decodes re-encodes

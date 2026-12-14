@@ -440,6 +440,32 @@ disagreement between the length field and the content as corruption is the
 stricter read of PS3.8, and the test pins that difference so a change on either
 side shows up.
 
+`pdu/differential_pynetdicom_rejection_test.go` asks the opposite question:
+for bytes no conformant peer sends, do the two decoders make the same
+accept/reject call? It offers 28 malformed PDUs — a type byte relabelled as an
+A-ASSOCIATE-AC, declared lengths too long, too large and too short, an item
+length running past the body, a zero-length presentation context, duplicate
+context IDs, unknown item types at each of the three levels, a padded UID, a
+truncated item, a PDV longer than its PDU, an empty P-DATA-TF, a reserved
+message-control-header bit and a reserved abort reason, A-RELEASE-RQ with a
+body, and an undefined PDU type — to our reader and to pynetdicom's own
+`decode`, then compares verdicts. Five divergences are recorded with reasons;
+everything else agrees.
+
+The split follows the standard rather than either implementation. PS3.8 D.2
+requires an acceptor to "ignore such unrecognized user information Sub-Items
+and not reject an Association because of their presence", so we ignore unknown
+sub-items inside the user-information item while pynetdicom's item-type map
+raises `KeyError` — there the reference implementation departs from PS3.8 and
+the difference is pinned in that direction. The variable items and the
+presentation-context sub-items are closed sets with no such clause (PS3.8
+9.3.2, 9.3.2.2, and the A-ABORT reason "unrecognized PDU parameter"), so the
+decoder now rejects unknown types there instead of silently skipping them.
+The remaining three divergences are tolerance on pynetdicom's side: it
+recomputes `pdu_length` and never compares it with the wire (the same family as
+`a_associate_ac_user`), accepts a 60-byte A-ASSOCIATE-RQ body with no items,
+and accepts an A-RELEASE-RQ whose length field says 4 but 5 bytes follow.
+
 `dimse/differential_pynetdicom_fragment_test.go` covers the layer below: the
 same C-STORE-RQ command set and a dataset of the same bytes are fragmented by
 both sides under the same Maximum Length Received, and the PDV sequences must

@@ -297,3 +297,31 @@ type rawItem struct {
 	Type byte
 	Data []byte
 }
+
+// requireItemTypes reports an item whose type is not in allowed.
+//
+// The A-ASSOCIATE variable items and the presentation-context sub-items are
+// closed sets (PS3.8 9.3.2, 9.3.2.2): a type outside them is not an extension
+// to carry along, it is a PDU the sender and this implementation disagree
+// about. PS3.8 gives that its own answer — A-ABORT reason "unrecognized PDU
+// parameter" — so the decision belongs to the decoder, not to a caller who
+// might silently drop an item that changes the association's meaning.
+//
+// User-information sub-items are the opposite case: PS3.8 D.2 requires an
+// acceptor to ignore unrecognized ones and not reject the association, so
+// decodeUserInformation does not call this.
+func requireItemTypes(items []rawItem, allowed ...byte) error {
+	for _, it := range items {
+		ok := false
+		for _, a := range allowed {
+			if it.Type == a {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return fmt.Errorf("pdu: unrecognized item type 0x%02x", it.Type)
+		}
+	}
+	return nil
+}

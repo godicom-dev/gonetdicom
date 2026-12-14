@@ -228,6 +228,9 @@ func DecodeAAssociateRQ(raw []byte) (*AAssociateRQ, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := requireItemTypes(items, ItemApplicationContext, ItemPresentationContextRQ, ItemUserInformation); err != nil {
+		return nil, err
+	}
 	for _, it := range items {
 		switch it.Type {
 		case ItemApplicationContext:
@@ -333,6 +336,9 @@ func DecodeAAssociateAC(raw []byte) (*AAssociateAC, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := requireItemTypes(items, ItemApplicationContext, ItemPresentationContextAC, ItemUserInformation); err != nil {
+		return nil, err
+	}
 	for _, it := range items {
 		switch it.Type {
 		case ItemApplicationContext:
@@ -393,6 +399,9 @@ func decodePresentationContextRQ(data []byte) (PresentationContextRQ, error) {
 	if err != nil {
 		return PresentationContextRQ{}, err
 	}
+	if err := requireItemTypes(subs, ItemAbstractSyntax, ItemTransferSyntax); err != nil {
+		return PresentationContextRQ{}, err
+	}
 	for _, s := range subs {
 		switch s.Type {
 		case ItemAbstractSyntax:
@@ -411,6 +420,9 @@ func decodePresentationContextAC(data []byte) (PresentationContextAC, error) {
 	pc := PresentationContextAC{ID: data[0], Result: data[2]}
 	subs, err := decodeItems(data[4:])
 	if err != nil {
+		return PresentationContextAC{}, err
+	}
+	if err := requireItemTypes(subs, ItemTransferSyntax); err != nil {
 		return PresentationContextAC{}, err
 	}
 	for _, s := range subs {
@@ -504,6 +516,12 @@ func decodeUserInformation(data []byte) (UserInformation, error) {
 	if err != nil {
 		return ui, err
 	}
+	// Unknown sub-items are ignored, not rejected (PS3.8 D.2: "Association
+	// acceptors compliant to an earlier edition of the Standard are required
+	// to ignore such unrecognized user information Sub-Items and not reject an
+	// Association because of their presence"). This is the one place an
+	// unknown item type is not a decode error — the sub-item space is where
+	// the standard deliberately reserves room for later editions.
 	for _, s := range subs {
 		switch s.Type {
 		case ItemMaxLength:
