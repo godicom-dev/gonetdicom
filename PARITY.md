@@ -398,6 +398,17 @@ interoperability. The print management meta SOP Class — pynetdicom's
 was driven through it, and it is exactly the kind of difference this table is
 supposed to name.
 
+`dimse/differential_pynetdicom_test.go` is the wire-level counterpart: it
+encodes the same twelve C-service command sets with pynetdicom and with
+`dimse`, and compares the bytes exactly. A command set is the one place where
+two implementations must not differ at all — a peer decodes what is there, not
+what was meant — so this check is byte equality rather than a dump comparison.
+The first run's differences were all in the fixtures, not the encoder:
+pynetdicom's P-DATA value is the 1-byte message control header plus the command
+set, and its Command Data Set Type follows whether the primitive carries a
+dataset, so a Query/Retrieve request has to set its Identifier to describe a
+valid request.
+
 Run them with `python -m venv .interop-venv` and
 `.interop-venv/Scripts/python.exe -m pip install pynetdicom` (see the file's
 header); they skip when no Python with pynetdicom is present.
