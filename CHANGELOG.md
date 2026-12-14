@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-14
+
 ### Fixed
 - An accept-side SOP Class Common Extended Negotiation (0x57) was echoed back in
   the A-ASSOCIATE-AC. PS3.8 D.3.3.6 allows no response item, and pynetdicom
