@@ -204,13 +204,23 @@ for a server nobody needs a handle on, and both run the same code.
 Genuine gap inside this group: none left at the negotiation layer. Both 0x56
 (`SOP Class Extended Negotiation`) and 0x57 (`SOP Class Common Extended
 Negotiation`) are decoded, answered through a `ServerConfig` hook, proposed
-through `Config`, and readable from the association. The difference from
-pynetdicom is where the *policy* lives, not what is on the wire: pynetdicom
-gives its `EVT_SOP_COMMON` handler a dict of primitives and takes back whatever
-it returns, while `ServerConfig.CommonExtendedNegotiation` answers yes or no
-per proposed class and the confirmed statement is echoed verbatim. A counter-
-offer is not something PS3.8 D.3.3.6 describes, so the narrower signature is
-the honest one.
+through `Config`, and readable from the association. The two items travel
+differently, and `TestDifferentialPynetdicomNegotiation` against a real
+pynetdicom is what settled it: 0x56 is answered (the acceptor's bytes come back
+in the AC), while 0x57 is one way — PS3.8 D.3.3.6 allows no AC item, pynetdicom
+stores its decision locally and answers nothing, and so do we: the hook decides
+per class and the confirmed statement is readable from `AssocInfo`, not from the
+wire. The difference from pynetdicom is only where the *policy* lives: its
+`EVT_SOP_COMMON` handler receives a dict of primitives, ours answers yes or no
+per proposed class.
+
+The same test records the two acceptor policies that legitimately differ from
+pynetdicom's: it answers 1/1 for an Asynchronous Operations Window whatever the
+requestor asked (`acse.py` says async ops is not supported), and returns a User
+Identity server response only for identity types 3-5. We answer the configured
+window and return a response for a type 1 username only when the handler
+produced one and the requestor asked — which the test checks as a stated
+difference rather than hidden agreement.
 
 Still missing from this group: pynetdicom's `AE`-level defaults for these items
 (`AE.add_requested_common_extended_negotiation` and friends) land here as struct

@@ -20,22 +20,30 @@ var storageCommitment = pdu.CommonExtendedNegotiation{
 	},
 }
 
-// Common extended negotiation is answered per SOP Class, and acceptance echoes
-// the statement back: the requestor decides whether to commit based on what the
-// acceptor confirmed, so a dropped or reordered related-general list would make
-// it commit to a class the acceptor never claimed.
-func TestCommonExtendedNegotiationAnsweredPerClass(t *testing.T) {
+// Common extended negotiation travels one way (PS3.8 D.3.3.6): the requestor
+// states it, and the acceptor records the decision locally. The hook is asked
+// once per proposed class, the confirmed classes appear in the handler's
+// AssocInfo, and the A-ASSOCIATE-AC carries none of them — pynetdicom's
+// acceptor says the same ("no response items are allowed").
+func TestCommonExtendedNegotiationDecidedLocallyOnly(t *testing.T) {
 	t.Parallel()
 
 	const declined = "1.2.840.10008.5.1.4.1.1.2"
-	var calls int
-	assoc := dialNegotiated(t, ae.ServerConfig{
+	var calls atomic.Int32
+	var seen map[string]pdu.CommonExtendedNegotiation
+	addr := serveSCP(t, ae.ServerConfig{
+		AETitle:                  "CEXT",
 		AcceptedAbstractSyntaxes: []string{storageCommitment.SOPClassUID, declined},
 		CommonExtendedNegotiation: func(ce pdu.CommonExtendedNegotiation) bool {
-			calls++
+			calls.Add(1)
 			return ce.SOPClassUID == storageCommitment.SOPClassUID
 		},
-	}, ae.Config{
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	assoc, err := ae.Dial(ctx, ae.Config{
+		AETitle: "CEXTSCU",
 		PresentationContexts: []ae.PresentationContext{
 			{ID: 1, AbstractSyntax: storageCommitment.SOPClassUID, TransferSyntaxes: []string{pdu.ImplicitVRLittleEndian}},
 			{ID: 3, AbstractSyntax: declined, TransferSyntaxes: []string{pdu.ImplicitVRLittleEndian}},
@@ -44,30 +52,81 @@ func TestCommonExtendedNegotiationAnsweredPerClass(t *testing.T) {
 			storageCommitment,
 			{SOPClassUID: declined, ServiceClassUID: storageCommitment.ServiceClassUID},
 		},
+	}, addr, "CEXT")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	defer func() { _ = assoc.Close() }()
+
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("hook called %d times, want once per proposed class", got)
+	}
+	// The requestor must not see the acceptor's decision in the AC.
+	if got, ok := assoc.CommonExtendedNegotiation(storageCommitment.SOPClassUID); ok {
+		t.Fatalf("requestor saw a common extended AC item: %+v", got)
+	}
+	_ = seen
+}
+
+// The decision is still readable where it matters: on the SCP, from AssocInfo.
+func TestCommonExtendedNegotiationOnAssocInfo(t *testing.T) {
+	t.Parallel()
+
+	const declined = "1.2.840.10008.5.1.4.1.1.2"
+	got := make(chan ae.AssocInfo, 1)
+	addr := serveSCP(t, ae.ServerConfig{
+		AETitle:                  "CEXTINFO",
+		AcceptedAbstractSyntaxes: []string{pdu.VerificationSOPClass},
+		CommonExtendedNegotiation: func(ce pdu.CommonExtendedNegotiation) bool {
+			return ce.SOPClassUID == storageCommitment.SOPClassUID
+		},
+		Admit: func(_ context.Context, info ae.AssocInfo) (func(), error) {
+			got <- info
+			return nil, nil
+		},
 	})
 
-	if calls != 2 {
-		t.Fatalf("hook called %d times, want once per proposed class", calls)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// The requestor has to propose the context the class is carried on, so the
+	// service is exercised with the verification class and the statement is
+	// about a class the association does not carry — the decision is still made.
+	assoc, err := ae.Dial(ctx, ae.Config{
+		AETitle: "CEXTSCU",
+		PresentationContexts: []ae.PresentationContext{
+			{ID: 1, AbstractSyntax: pdu.VerificationSOPClass, TransferSyntaxes: []string{pdu.ImplicitVRLittleEndian}},
+		},
+		CommonExtendedNegotiations: []pdu.CommonExtendedNegotiation{
+			storageCommitment,
+			{SOPClassUID: declined, ServiceClassUID: storageCommitment.ServiceClassUID},
+		},
+	}, addr, "CEXTINFO")
+	if err != nil {
+		t.Fatalf("dial: %v", err)
 	}
-	got, ok := assoc.CommonExtendedNegotiation(storageCommitment.SOPClassUID)
-	if !ok {
-		t.Fatal("accepted class got no answer")
-	}
-	if got.ServiceClassUID != storageCommitment.ServiceClassUID {
-		t.Fatalf("service class = %q, want %q", got.ServiceClassUID, storageCommitment.ServiceClassUID)
-	}
-	if len(got.RelatedGeneralSOPClasses) != 1 || got.RelatedGeneralSOPClasses[0] != storageCommitment.RelatedGeneralSOPClasses[0] {
-		t.Fatalf("related general classes = %v, want %v", got.RelatedGeneralSOPClasses, storageCommitment.RelatedGeneralSOPClasses)
-	}
-	if got, ok := assoc.CommonExtendedNegotiation(declined); ok {
-		t.Fatalf("declined class got %+v", got)
+	defer func() { _ = assoc.Close() }()
+	select {
+	case info := <-got:
+		if len(info.CommonExtendedNegotiation) != 1 {
+			t.Fatalf("confirmed %d classes, want 1: %v", len(info.CommonExtendedNegotiation), info.CommonExtendedNegotiation)
+		}
+		ce, ok := info.CommonExtendedNegotiation[storageCommitment.SOPClassUID]
+		if !ok {
+			t.Fatalf("accepted class missing from AssocInfo")
+		}
+		if ce.ServiceClassUID != storageCommitment.ServiceClassUID {
+			t.Fatalf("service class = %q, want %q", ce.ServiceClassUID, storageCommitment.ServiceClassUID)
+		}
+		if _, ok := info.CommonExtendedNegotiation[declined]; ok {
+			t.Fatalf("declined class present in AssocInfo")
+		}
+	case <-ctx.Done():
+		t.Fatal("Admit never ran")
 	}
 }
 
-// Silence is not a refusal: an SCP without the hook sends no sub-item, and the
-// association is still fully usable the plain DIMSE way. A requestor that read
-// the absence as "cannot use this class" would break every SCP written before
-// this item existed.
+// Silence is not a refusal: an SCP without the hook confirms nothing, sends
+// nothing, and the association is still fully usable the plain DIMSE way.
 func TestCommonExtendedNegotiationAbsentWithoutHook(t *testing.T) {
 	t.Parallel()
 
@@ -92,53 +151,16 @@ func TestCommonExtendedNegotiationAbsentWithoutHook(t *testing.T) {
 	}
 }
 
-// Nothing proposed means nothing answered: an AC that invents a Service Class
-// pairing would be telling the requestor something it never asked about.
+// Nothing proposed means the hook is never called.
 func TestCommonExtendedNegotiationAbsentWhenNotProposed(t *testing.T) {
 	t.Parallel()
 
-	assoc := dialNegotiated(t, ae.ServerConfig{
+	dialNegotiated(t, ae.ServerConfig{
 		CommonExtendedNegotiation: func(pdu.CommonExtendedNegotiation) bool {
 			t.Error("hook called with nothing proposed")
 			return true
 		},
 	}, ae.Config{})
-
-	if got, ok := assoc.CommonExtendedNegotiation(storageCommitment.SOPClassUID); ok {
-		t.Fatalf("unexpected answer %+v", got)
-	}
-}
-
-// The accessor hands out a copy: a caller that trims or reorders the list must
-// not change what the association reports to the next reader.
-func TestCommonExtendedNegotiationAccessorCopies(t *testing.T) {
-	t.Parallel()
-
-	assoc := dialNegotiated(t, ae.ServerConfig{
-		AcceptedAbstractSyntaxes: []string{storageCommitment.SOPClassUID},
-		CommonExtendedNegotiation: func(pdu.CommonExtendedNegotiation) bool {
-			return true
-		},
-	}, ae.Config{
-		PresentationContexts: []ae.PresentationContext{
-			{ID: 1, AbstractSyntax: storageCommitment.SOPClassUID, TransferSyntaxes: []string{pdu.ImplicitVRLittleEndian}},
-		},
-		CommonExtendedNegotiations: []pdu.CommonExtendedNegotiation{storageCommitment},
-	})
-
-	got, ok := assoc.CommonExtendedNegotiation(storageCommitment.SOPClassUID)
-	if !ok {
-		t.Fatal("no answer")
-	}
-	got.RelatedGeneralSOPClasses[0] = "9.9.9"
-
-	again, ok := assoc.CommonExtendedNegotiation(storageCommitment.SOPClassUID)
-	if !ok {
-		t.Fatal("no answer on the second read")
-	}
-	if again.RelatedGeneralSOPClasses[0] != storageCommitment.RelatedGeneralSOPClasses[0] {
-		t.Fatalf("mutating the returned slice changed the association: got %q", again.RelatedGeneralSOPClasses[0])
-	}
 }
 
 // The hook is application code running on the association's goroutine before
@@ -182,9 +204,9 @@ func TestCommonExtendedNegotiationHookPanicCostsOneAssociation(t *testing.T) {
 	}
 
 	if err := propose(); err == nil {
-		t.Fatal("Dial succeeded despite a panicking negotiation hook")
+		t.Fatal("association with a panicking hook reported success")
 	}
 	if err := propose(); err != nil {
-		t.Fatalf("association after the panic: %v", err)
+		t.Fatalf("the next association failed too, so the panic cost more than one: %v", err)
 	}
 }

@@ -465,6 +465,7 @@ func handleAssociation(ctx context.Context, conn net.Conn, cfg ServerConfig, srv
 		RemoteImplementationClassUID:    rq.UserInformation.ImplementationClassUID,
 		RemoteImplementationVersionName: rq.UserInformation.ImplementationVersionName,
 		AsyncOperationsWindow:           answers.AsyncOps,
+		CommonExtendedNegotiation:       commonExtendedMap(answers.CommonExtended),
 	}
 	ctx = WithAssoc(ctx, info)
 	assoc.negotiatedInfo(info)
@@ -571,14 +572,13 @@ func handleAssociation(ctx context.Context, conn net.Conn, cfg ServerConfig, srv
 		ApplicationContextName: rq.ApplicationContextName,
 		PresentationContexts:   acContexts,
 		UserInformation: pdu.UserInformation{
-			MaxLength:                  cfg.MaxPDULength,
-			ImplementationClassUID:     cfg.ImplementationClassUID,
-			ImplementationVersionName:  cfg.ImplementationVersionName,
-			AsyncOperationsWindow:      answers.AsyncOps,
-			ExtendedNegotiations:       answers.ExtendedNegotiations,
-			CommonExtendedNegotiations: answers.CommonExtended,
-			RoleSelections:             replyRoles,
-			UserIdentityAC:             userIdentityAC,
+			MaxLength:                 cfg.MaxPDULength,
+			ImplementationClassUID:    cfg.ImplementationClassUID,
+			ImplementationVersionName: cfg.ImplementationVersionName,
+			AsyncOperationsWindow:     answers.AsyncOps,
+			ExtendedNegotiations:      answers.ExtendedNegotiations,
+			RoleSelections:            replyRoles,
+			UserIdentityAC:            userIdentityAC,
 		},
 	}
 	// The association exists once this accept is committed to, which is before
@@ -619,11 +619,12 @@ func handleAssociation(ctx context.Context, conn net.Conn, cfg ServerConfig, srv
 // handles without extended semantics simply gets none — absence is the
 // protocol's way of saying "no extended negotiation here".
 //
-// Common extended negotiation is the same shape: the sub-item is a statement
-// about how the SCP uses the class, so the acceptor either confirms the
-// requestor's statement or says nothing. Nothing is not a refusal — the class
-// stays usable the plain DIMSE way, which is the answer for every SCP that
-// does not care which Service Class its storage classes belong to.
+// Common extended negotiation is not the same shape: PS3.8 D.3.3.6 has it
+// travel from the requestor only, and an acceptor's answer is its local
+// decision about the class, not an item in the AC ("no response items are
+// allowed" — pynetdicom's acse.py says the same and stores the result only).
+// So the hook's answer is kept on the association and not echoed back: an AC
+// item would tell the requestor the acceptor proposed a statement of its own.
 func answerUserItems(cfg ServerConfig, ui pdu.UserInformation) userItemAnswers {
 	var out userItemAnswers
 	if ui.AsyncOperationsWindow != nil {
@@ -639,11 +640,9 @@ func answerUserItems(cfg ServerConfig, ui pdu.UserInformation) userItemAnswers {
 			if !cfg.CommonExtendedNegotiation(proposed) {
 				continue
 			}
-			out.CommonExtended = append(out.CommonExtended, pdu.CommonExtendedNegotiation{
-				SOPClassUID:              proposed.SOPClassUID,
-				ServiceClassUID:          proposed.ServiceClassUID,
-				RelatedGeneralSOPClasses: append([]string(nil), proposed.RelatedGeneralSOPClasses...),
-			})
+			// Accepted, but never echoed: the sub-item is the requestor's
+			// statement (PS3.8 D.3.3.6) and an AC item is not allowed.
+			out.CommonExtended = append(out.CommonExtended, proposed)
 		}
 	}
 	if cfg.ExtendedNegotiation == nil || len(ui.ExtendedNegotiations) == 0 {
@@ -664,8 +663,19 @@ func answerUserItems(cfg ServerConfig, ui pdu.UserInformation) userItemAnswers {
 	return out
 }
 
+// commonExtendedMap keys confirmed common extended statements by SOP Class.
+func commonExtendedMap(items []pdu.CommonExtendedNegotiation) map[string]pdu.CommonExtendedNegotiation {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make(map[string]pdu.CommonExtendedNegotiation, len(items))
+	for _, it := range items {
+		out[it.SOPClassUID] = it
+	}
+	return out
+}
+
 // userItemAnswers is the acceptor's answers to the optional user-information
-// negotiation items. It is one struct rather than three return values because
 // all three travel together: they are decided in one pass, used in one
 // A-ASSOCIATE-AC, and the associate-step snapshot of AsyncOps has to agree with
 // what the AC says.

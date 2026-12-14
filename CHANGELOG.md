@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- An accept-side SOP Class Common Extended Negotiation (0x57) was echoed back in
+  the A-ASSOCIATE-AC. PS3.8 D.3.3.6 allows no response item, and pynetdicom
+  stores its decision locally and answers nothing — a requestor that saw the
+  AC item was reading our statement as the peer's. The hook's decision is now
+  kept on the association and readable from `AssocInfo.CommonExtendedNegotiation`;
+  the AC carries none
+
 ### Added
 - `RegisterSOPClass`: a private SOP Class can be registered as one of the
   standard services, so `ServiceClassOf` answers it and the class's

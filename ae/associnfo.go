@@ -67,6 +67,12 @@ type AssocInfo struct {
 	// 1/1: a value larger than 1 would promise concurrency that the dispatch
 	// loop does not provide.
 	AsyncOperationsWindow *pdu.AsyncOperationsWindow
+	// CommonExtendedNegotiation is, on an SCP, the SOP Class Common Extended
+	// statements this server confirmed from the requestor's A-ASSOCIATE-RQ,
+	// keyed by SOP Class UID. The item travels one way (PS3.8 D.3.3.6), so it
+	// is not echoed in the AC and this field is how a handler reads it back.
+	// Empty when the requestor proposed none or the server declined them all.
+	CommonExtendedNegotiation map[string]pdu.CommonExtendedNegotiation
 }
 
 type assocInfoKey struct{}
