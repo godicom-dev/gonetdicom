@@ -20,12 +20,19 @@ const dimseDiffScript = `
 import json, sys
 sys.path.insert(0, sys.argv[1])
 from io import BytesIO
-from pynetdicom.dimse_primitives import C_ECHO, C_STORE, C_FIND, C_GET, C_MOVE, C_CANCEL
+from pynetdicom.dimse_primitives import (
+    C_ECHO, C_STORE, C_FIND, C_GET, C_MOVE, C_CANCEL,
+    N_EVENT_REPORT, N_GET, N_SET, N_ACTION, N_CREATE, N_DELETE,
+)
 from pynetdicom.dimse_messages import (
     C_ECHO_RQ, C_ECHO_RSP, C_STORE_RQ, C_STORE_RSP,
     C_FIND_RQ, C_FIND_RSP, C_GET_RQ, C_GET_RSP,
     C_MOVE_RQ, C_MOVE_RSP, C_CANCEL_RQ,
+    N_EVENT_REPORT_RQ, N_EVENT_REPORT_RSP, N_GET_RQ, N_GET_RSP,
+    N_SET_RQ, N_SET_RSP, N_ACTION_RQ, N_ACTION_RSP,
+    N_CREATE_RQ, N_CREATE_RSP, N_DELETE_RQ, N_DELETE_RSP,
 )
+from pydicom.tag import Tag
 
 def cmd(prim, cls):
     msg = cls()
@@ -102,6 +109,67 @@ cases["C-MOVE-RSP"] = cmd(p, C_MOVE_RSP)
 p = C_CANCEL(); p.MessageIDBeingRespondedTo = 5
 cases["C-CANCEL-RQ"] = cmd(p, C_CANCEL_RQ)
 
+FILM = "1.2.840.10008.5.1.1.1"
+STORAGE_COMMIT = "1.2.840.10008.1.20.1"
+
+p = N_EVENT_REPORT(); p.MessageID = 13; p.EventTypeID = 1
+p.AffectedSOPClassUID = STORAGE_COMMIT; p.AffectedSOPInstanceUID = SOP
+p.EventInformation = BytesIO(b"placeholder")
+cases["N-EVENT-REPORT-RQ"] = cmd(p, N_EVENT_REPORT_RQ)
+
+p = N_EVENT_REPORT(); p.MessageIDBeingRespondedTo = 13; p.EventTypeID = 1
+p.AffectedSOPClassUID = STORAGE_COMMIT; p.AffectedSOPInstanceUID = SOP; p.Status = 0
+p.EventReply = BytesIO(b"placeholder")
+cases["N-EVENT-REPORT-RSP"] = cmd(p, N_EVENT_REPORT_RSP)
+
+p = N_GET(); p.MessageID = 15; p.RequestedSOPClassUID = FILM
+p.RequestedSOPInstanceUID = SOP
+p.AttributeIdentifierList = [Tag(0x00080060), Tag(0x00100010)]
+cases["N-GET-RQ"] = cmd(p, N_GET_RQ)
+
+p = N_GET(); p.MessageIDBeingRespondedTo = 15
+p.AffectedSOPClassUID = FILM; p.AffectedSOPInstanceUID = SOP; p.Status = 0
+p.AttributeList = BytesIO(b"placeholder")
+cases["N-GET-RSP"] = cmd(p, N_GET_RSP)
+
+p = N_SET(); p.MessageID = 17; p.RequestedSOPClassUID = FILM
+p.RequestedSOPInstanceUID = SOP
+p.ModificationList = BytesIO(b"placeholder")
+cases["N-SET-RQ"] = cmd(p, N_SET_RQ)
+
+p = N_SET(); p.MessageIDBeingRespondedTo = 17
+p.AffectedSOPClassUID = FILM; p.AffectedSOPInstanceUID = SOP; p.Status = 0
+p.AttributeList = BytesIO(b"placeholder")
+cases["N-SET-RSP"] = cmd(p, N_SET_RSP)
+
+p = N_ACTION(); p.MessageID = 19; p.ActionTypeID = 1
+p.RequestedSOPClassUID = FILM; p.RequestedSOPInstanceUID = SOP
+p.ActionInformation = BytesIO(b"placeholder")
+cases["N-ACTION-RQ"] = cmd(p, N_ACTION_RQ)
+
+p = N_ACTION(); p.MessageIDBeingRespondedTo = 19; p.ActionTypeID = 1
+p.AffectedSOPClassUID = FILM; p.AffectedSOPInstanceUID = SOP; p.Status = 0
+p.ActionReply = BytesIO(b"placeholder")
+cases["N-ACTION-RSP"] = cmd(p, N_ACTION_RSP)
+
+p = N_CREATE(); p.MessageID = 21
+p.AffectedSOPClassUID = FILM; p.AffectedSOPInstanceUID = SOP
+p.AttributeList = BytesIO(b"placeholder")
+cases["N-CREATE-RQ"] = cmd(p, N_CREATE_RQ)
+
+p = N_CREATE(); p.MessageIDBeingRespondedTo = 21
+p.AffectedSOPClassUID = FILM; p.AffectedSOPInstanceUID = SOP; p.Status = 0
+p.AttributeList = BytesIO(b"placeholder")
+cases["N-CREATE-RSP"] = cmd(p, N_CREATE_RSP)
+
+p = N_DELETE(); p.MessageID = 23
+p.RequestedSOPClassUID = FILM; p.RequestedSOPInstanceUID = SOP
+cases["N-DELETE-RQ"] = cmd(p, N_DELETE_RQ)
+
+p = N_DELETE(); p.MessageIDBeingRespondedTo = 23
+p.AffectedSOPClassUID = FILM; p.AffectedSOPInstanceUID = SOP; p.Status = 0
+cases["N-DELETE-RSP"] = cmd(p, N_DELETE_RSP)
+
 print("DIMSE_JSON", json.dumps(cases), flush=True)
 `
 
@@ -128,12 +196,14 @@ func TestDifferentialPynetdicomCommandSets(t *testing.T) {
 	}
 
 	const (
-		verification = "1.2.840.10008.1.1"
-		ct           = "1.2.840.10008.5.1.4.1.1.2"
-		sop          = "1.2.3.4.5.6.7.8"
-		studyFind    = "1.2.840.10008.5.1.4.1.2.2.1"
-		patientGet   = "1.2.840.10008.5.1.4.1.2.1.3"
-		studyMove    = "1.2.840.10008.5.1.4.1.2.2.2"
+		verification  = "1.2.840.10008.1.1"
+		ct            = "1.2.840.10008.5.1.4.1.1.2"
+		sop           = "1.2.3.4.5.6.7.8"
+		studyFind     = "1.2.840.10008.5.1.4.1.2.2.1"
+		patientGet    = "1.2.840.10008.5.1.4.1.2.1.3"
+		studyMove     = "1.2.840.10008.5.1.4.1.2.2.2"
+		film          = "1.2.840.10008.5.1.1.1"
+		storageCommit = "1.2.840.10008.1.20.1"
 	)
 	subOps := dimse.SubOperations{Completed: 1, Present: true}
 
@@ -176,6 +246,61 @@ func TestDifferentialPynetdicomCommandSets(t *testing.T) {
 			Status: 0x0000, SubOperations: subOps,
 		},
 		"C-CANCEL-RQ": &dimse.CCancelRQ{MessageIDBeingRespondedTo: 5},
+		"N-EVENT-REPORT-RQ": &dimse.NEventReportRQ{
+			MessageID: 13, EventTypeID: 1,
+			AffectedSOPClassUID: storageCommit, AffectedSOPInstanceUID: sop,
+			HasDataset: true,
+		},
+		"N-EVENT-REPORT-RSP": &dimse.NEventReportRSP{
+			MessageIDBeingRespondedTo: 13, EventTypeID: 1,
+			AffectedSOPClassUID: storageCommit, AffectedSOPInstanceUID: sop,
+			Status: 0, HasDataset: true,
+		},
+		"N-GET-RQ": &dimse.NGetRQ{
+			MessageID: 15, RequestedSOPClassUID: film, RequestedSOPInstanceUID: sop,
+			AttributeIdentifierList: []dimse.Tag{0x00080060, 0x00100010},
+		},
+		"N-GET-RSP": &dimse.NGetRSP{
+			MessageIDBeingRespondedTo: 15,
+			AffectedSOPClassUID:       film, AffectedSOPInstanceUID: sop,
+			Status: 0, HasDataset: true,
+		},
+		"N-SET-RQ": &dimse.NSetRQ{
+			MessageID: 17, RequestedSOPClassUID: film, RequestedSOPInstanceUID: sop,
+			HasDataset: true,
+		},
+		"N-SET-RSP": &dimse.NSetRSP{
+			MessageIDBeingRespondedTo: 17,
+			AffectedSOPClassUID:       film, AffectedSOPInstanceUID: sop,
+			Status: 0, HasDataset: true,
+		},
+		"N-ACTION-RQ": &dimse.NActionRQ{
+			MessageID: 19, ActionTypeID: 1,
+			RequestedSOPClassUID: film, RequestedSOPInstanceUID: sop,
+			HasDataset: true,
+		},
+		"N-ACTION-RSP": &dimse.NActionRSP{
+			MessageIDBeingRespondedTo: 19, ActionTypeID: 1,
+			AffectedSOPClassUID: film, AffectedSOPInstanceUID: sop,
+			Status: 0, HasDataset: true,
+		},
+		"N-CREATE-RQ": &dimse.NCreateRQ{
+			MessageID: 21, AffectedSOPClassUID: film, AffectedSOPInstanceUID: sop,
+			HasDataset: true,
+		},
+		"N-CREATE-RSP": &dimse.NCreateRSP{
+			MessageIDBeingRespondedTo: 21,
+			AffectedSOPClassUID:       film, AffectedSOPInstanceUID: sop,
+			Status: 0, HasDataset: true,
+		},
+		"N-DELETE-RQ": &dimse.NDeleteRQ{
+			MessageID: 23, RequestedSOPClassUID: film, RequestedSOPInstanceUID: sop,
+		},
+		"N-DELETE-RSP": &dimse.NDeleteRSP{
+			MessageIDBeingRespondedTo: 23,
+			AffectedSOPClassUID:       film, AffectedSOPInstanceUID: sop,
+			Status: 0,
+		},
 	}
 
 	for name, cmd := range ours {
