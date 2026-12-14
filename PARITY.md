@@ -421,6 +421,16 @@ has to set its Identifier to describe a valid request. The N-service sets —
 including the AT-valued Attribute Identifier List and the dataset-bearing
 N-CREATE/N-SET/N-EVENT-REPORT/N-ACTION requests — matched on the first run.
 
+`dimse/differential_pynetdicom_fragment_test.go` covers the layer below: the
+same C-STORE-RQ command set and a dataset of the same bytes are fragmented by
+both sides under the same Maximum Length Received, and the PDV sequences must
+match in count, size, message control header and content. It runs eight cases
+including the exact-fit boundaries around a 16382-byte PDU (16376 and 16377
+bytes), a 4096 window, a 512 window, and `max_pdu_length = 0`. All eight
+matched on the first run, which is the useful result: fragmentation is where a
+large dataset fails intermittently on a real network, and the two
+implementations had already converged on the same 6-byte PDV overhead.
+
 Run them with `python -m venv .interop-venv` and
 `.interop-venv/Scripts/python.exe -m pip install pynetdicom` (see the file's
 header); they skip when no Python with pynetdicom is present.
