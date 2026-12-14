@@ -421,6 +421,25 @@ has to set its Identifier to describe a valid request. The N-service sets —
 including the AT-valued Attribute Identifier List and the dataset-bearing
 N-CREATE/N-SET/N-EVENT-REPORT/N-ACTION requests — matched on the first run.
 
+`pdu/differential_pynetdicom_corpus_test.go` goes one layer below again, to
+the decoders that run before any AE title is checked. It feeds the PDUs
+pynetdicom ships in its own test suite — 17 of them, including fragmented
+P-DATA-TF and an association carrying every optional user-information item —
+to our reader, and then mutates each: every truncation, bit flips, and length
+fields overwritten with 0, 1 and 0xFFFFFFFF. The invariant is FuzzRead's: what
+decodes must re-encode to bytes that decode to the same PDU, and nothing may
+panic or hang.
+
+That corpus also names one tolerance difference. `a_associate_ac_user` is
+pynetdicom's fixture built by appending a user-identity item to
+`a_associate_ac` without widening the PDU length field: 204 bytes around a
+declared body of 184. pynetdicom recomputes `pdu_length` from the items and
+never compares it with the wire, so it accepts it; we trust the declared length,
+so an item boundary inside the extra bytes is a framing error. Treating a
+disagreement between the length field and the content as corruption is the
+stricter read of PS3.8, and the test pins that difference so a change on either
+side shows up.
+
 `dimse/differential_pynetdicom_fragment_test.go` covers the layer below: the
 same C-STORE-RQ command set and a dataset of the same bytes are fragmented by
 both sides under the same Maximum Length Received, and the PDV sequences must

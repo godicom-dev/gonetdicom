@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the AC carries none
 
 ### Added
+- A PDU corpus differential against pynetdicom: the 17 PDUs its own test suite
+  ships are decoded by our reader, then truncated, bit-flipped and
+  length-corrupted, with the invariant that anything that decodes re-encodes
+  stably and nothing panics or hangs. It pins one tolerance difference:
+  pynetdicom recomputes `pdu_length` from the decoded items and ignores the
+  wire field, while we treat a mismatch as a framing error
 - `RegisterSOPClass`: a private SOP Class can be registered as one of the
   standard services, so `ServiceClassOf` answers it and the class's
   `SOPClasses` includes it — pynetdicom's `register_uid`. Registration is
